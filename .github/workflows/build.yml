@@ -1,0 +1,1874 @@
+# OneCharge - LSPosed module with 39 custom charging animations (One UI 8.0 - 9.5)
+# Credits: @rephoy (founder)
+#
+# Usage: put this single file at  .github/workflows/build.yml  in an empty GitHub repository.
+#  - Actions > "Build and Release OneCharge" > Run workflow  -> builds the APK and publishes a GitHub Release
+#  - or push a tag such as v1.0.0 to release that version
+# Optional repository secrets for a permanent signing key (so updates install over old versions):
+#  KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+name: Build and Release OneCharge
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (without v)'
+        required: true
+        default: '1.0.0'
+      prerelease:
+        description: 'Mark as pre-release'
+        type: boolean
+        default: false
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Resolve version
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then V="${GITHUB_REF_NAME#v}"; else V="${{ github.event.inputs.version }}"; fi
+          [ -z "$V" ] && V="1.0.0"
+          echo "VER_NAME=$V" >> "$GITHUB_ENV"
+          echo "VER_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Generate project - Gradle, manifest, resources
+        run: |
+          set -e
+          mkdir -p "$(dirname 'app/build.gradle')"
+          cat > 'app/build.gradle' <<'ONECHARGE_EOF_RES'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.rephoy.onecharge'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.rephoy.onecharge'
+                  minSdk 29
+                  targetSdk 34
+                  versionCode Integer.parseInt(System.getenv('VER_CODE') ?: '1')
+                  versionName (System.getenv('VER_NAME') ?: '1.0.0')
+              }
+
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv('KEYSTORE_PATH') ?: 'release.jks')
+                      storePassword System.getenv('KS_PASS') ?: 'onecharge123'
+                      keyAlias System.getenv('KS_ALIAS') ?: 'onecharge'
+                      keyPassword System.getenv('KEY_PASS') ?: 'onecharge123'
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      signingConfig signingConfigs.release
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+
+              lint {
+                  abortOnError false
+                  checkReleaseBuilds false
+              }
+          }
+
+          tasks.withType(JavaCompile).configureEach {
+              options.encoding = 'UTF-8'
+          }
+
+          dependencies {
+              compileOnly files('libs/xposed-stub.jar')
+          }
+          ONECHARGE_EOF_RES
+          mkdir -p "$(dirname 'app/src/main/AndroidManifest.xml')"
+          cat > 'app/src/main/AndroidManifest.xml' <<'ONECHARGE_EOF_RES'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <application
+                  android:allowBackup="false"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/AppTheme">
+
+                  <meta-data android:name="xposedmodule" android:value="true" />
+                  <meta-data android:name="xposeddescription" android:value="@string/xposed_desc" />
+                  <meta-data android:name="xposedminversion" android:value="82" />
+                  <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <activity
+                      android:name=".PreviewActivity"
+                      android:exported="false"
+                      android:screenOrientation="portrait" />
+
+                  <provider
+                      android:name=".ConfigProvider"
+                      android:authorities="com.rephoy.onecharge.config"
+                      android:exported="true" />
+              </application>
+          </manifest>
+          ONECHARGE_EOF_RES
+          mkdir -p "$(dirname 'app/src/main/assets/xposed_init')"
+          cat > 'app/src/main/assets/xposed_init' <<'ONECHARGE_EOF_RES'
+          com.rephoy.onecharge.OneChargeHook
+          ONECHARGE_EOF_RES
+          mkdir -p "$(dirname 'app/src/main/res/drawable/ic_fg.xml')"
+          cat > 'app/src/main/res/drawable/ic_fg.xml' <<'ONECHARGE_EOF_RES'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#FF4FC3F7"
+                  android:pathData="M60,22 L38,58 L52,58 L46,86 L72,46 L57,46 Z" />
+          </vector>
+          ONECHARGE_EOF_RES
+          mkdir -p "$(dirname 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml')"
+          cat > 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' <<'ONECHARGE_EOF_RES'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/bg" />
+              <foreground android:drawable="@drawable/ic_fg" />
+          </adaptive-icon>
+          ONECHARGE_EOF_RES
+          mkdir -p "$(dirname 'app/src/main/res/values/arrays.xml')"
+          cat > 'app/src/main/res/values/arrays.xml' <<'ONECHARGE_EOF_RES'
+          <resources>
+              <string-array name="xposed_scope">
+                  <item>com.android.systemui</item>
+              </string-array>
+          </resources>
+          ONECHARGE_EOF_RES
+          mkdir -p "$(dirname 'app/src/main/res/values/colors.xml')"
+          cat > 'app/src/main/res/values/colors.xml' <<'ONECHARGE_EOF_RES'
+          <resources>
+              <color name="bg">#0B0F1A</color>
+              <color name="accent">#4FC3F7</color>
+          </resources>
+          ONECHARGE_EOF_RES
+          mkdir -p "$(dirname 'app/src/main/res/values/strings.xml')"
+          cat > 'app/src/main/res/values/strings.xml' <<'ONECHARGE_EOF_RES'
+          <resources>
+              <string name="app_name">OneCharge</string>
+              <string name="xposed_desc">OneCharge - 39 custom charging animations for One UI. Credits: @rephoy (founder)</string>
+          </resources>
+          ONECHARGE_EOF_RES
+          mkdir -p "$(dirname 'app/src/main/res/values/styles.xml')"
+          cat > 'app/src/main/res/values/styles.xml' <<'ONECHARGE_EOF_RES'
+          <resources>
+              <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">@color/bg</item>
+                  <item name="android:statusBarColor">@color/bg</item>
+                  <item name="android:navigationBarColor">@color/bg</item>
+                  <item name="android:colorAccent">@color/accent</item>
+              </style>
+          </resources>
+          ONECHARGE_EOF_RES
+          mkdir -p "$(dirname 'build.gradle')"
+          cat > 'build.gradle' <<'ONECHARGE_EOF_RES'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          ONECHARGE_EOF_RES
+          mkdir -p "$(dirname 'gradle.properties')"
+          cat > 'gradle.properties' <<'ONECHARGE_EOF_RES'
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          android.nonTransitiveRClass=true
+          android.useAndroidX=false
+          ONECHARGE_EOF_RES
+          mkdir -p "$(dirname 'settings.gradle')"
+          cat > 'settings.gradle' <<'ONECHARGE_EOF_RES'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "OneCharge"
+          include ':app'
+          ONECHARGE_EOF_RES
+
+
+      - name: Generate project - rendering engine (fonts, helpers, 39 styles, view)
+        run: |
+          set -e
+          mkdir -p "$(dirname 'app/src/main/java/com/rephoy/onecharge/ChargeView.java')"
+          cat > 'app/src/main/java/com/rephoy/onecharge/ChargeView.java' <<'ONECHARGE_EOF_CORE'
+          package com.rephoy.onecharge;
+
+          import android.content.Context;
+          import android.graphics.Canvas;
+          import android.util.Log;
+          import android.view.View;
+          import java.util.Locale;
+
+          /** Renders one charging animation. Used both in the app (previews) and inside System UI (overlay). */
+          public class ChargeView extends View {
+              private final Env e = new Env();
+              private int style = 0;
+              private float target = 50f, dim = 0f, loop = 0f;
+              private boolean levelInit = false, running = false, errLogged = false;
+              private long startNs, lastNs;
+
+              public ChargeView(Context ctx) {
+                  super(ctx);
+                  setWillNotDraw(false);
+              }
+
+              public void setStyle(int s) {
+                  style = (s < 0 || s >= Styles.COUNT) ? 0 : s;
+                  restart();
+              }
+
+              public int getStyle() { return style; }
+
+              /** loopSeconds > 0 makes the animation (incl. intro) replay periodically; used for previews. */
+              public void setLoop(float loopSeconds) { loop = loopSeconds; }
+
+              public void configure(float scale, float offY, boolean useAccent, int accent,
+                                    boolean showPct, boolean showLabel, float dimAmount) {
+                  e.scale = scale;
+                  e.offY = offY;
+                  e.useAccent = useAccent;
+                  e.accent = accent;
+                  e.showPct = showPct;
+                  e.showLabel = showLabel;
+                  dim = dimAmount;
+                  invalidate();
+              }
+
+              public void setBattery(int level, boolean wireless, float watts) {
+                  target = Math.max(0, Math.min(100, level));
+                  if (!levelInit) {
+                      e.level = target;
+                      levelInit = true;
+                      e.lvl = -1;
+                  }
+                  e.wireless = wireless;
+                  e.watts = watts;
+                  e.wattsStr = watts >= 1f ? String.format(Locale.US, "%.1fW", watts) : "";
+                  if (wireless) e.tier = "WIRELESS CHARGING";
+                  else if (watts >= 22f) e.tier = "SUPER FAST CHARGING";
+                  else if (watts >= 12f) e.tier = "FAST CHARGING";
+                  else e.tier = "CHARGING";
+              }
+
+              public void restart() {
+                  startNs = System.nanoTime();
+                  lastNs = startNs;
+                  invalidate();
+              }
+
+              @Override
+              protected void onAttachedToWindow() {
+                  super.onAttachedToWindow();
+                  running = true;
+                  restart();
+              }
+
+              @Override
+              protected void onDetachedFromWindow() {
+                  running = false;
+                  super.onDetachedFromWindow();
+              }
+
+              @Override
+              protected void onDraw(Canvas canvas) {
+                  long now = System.nanoTime();
+                  float t = (now - startNs) / 1e9f;
+                  float dt = Math.min(0.05f, (now - lastNs) / 1e9f);
+                  lastNs = now;
+                  if (loop > 0f && t > loop) {
+                      startNs = now;
+                      t = 0f;
+                  }
+                  e.level += (target - e.level) * Math.min(1f, dt * 3.5f);
+                  if (Math.abs(target - e.level) < 0.05f) e.level = target;
+                  int li = Math.round(e.level);
+                  if (li != e.lvl) {
+                      e.lvl = li;
+                      e.lvlStr = Integer.toString(li);
+                  }
+                  e.begin(canvas, getWidth(), getHeight(), t, dt);
+                  try {
+                      if (dim > 0f) e.bg(0xFF000000, dim * e.enter);
+                      Styles.draw(style, e);
+                  } catch (Throwable x) {
+                      if (!errLogged) {
+                          errLogged = true;
+                          Log.e("OneCharge", "draw failed", x);
+                      }
+                  }
+                  if (running) postInvalidateOnAnimation();
+              }
+          }
+          ONECHARGE_EOF_CORE
+          mkdir -p "$(dirname 'app/src/main/java/com/rephoy/onecharge/Env.java')"
+          cat > 'app/src/main/java/com/rephoy/onecharge/Env.java' <<'ONECHARGE_EOF_CORE'
+          package com.rephoy.onecharge;
+
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.LinearGradient;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.graphics.PathMeasure;
+          import android.graphics.PorterDuff;
+          import android.graphics.PorterDuffXfermode;
+          import android.graphics.RadialGradient;
+          import android.graphics.RectF;
+          import android.graphics.Shader;
+          import java.util.HashMap;
+
+          /** Per-frame drawing environment + allocation-free helpers shared by all styles. */
+          final class Env {
+              static final float PI = 3.14159265f;
+              static final float TAU = 6.2831853f;
+
+              Canvas c;
+              float w, h, cx, cy, u, t, dt, enter, level, watts;
+              float scale = 1f, offY = 0f;
+              int lvl = 0;
+              String lvlStr = "0";
+              String wattsStr = "";
+              String tier = "CHARGING";
+              boolean wireless, useAccent, showPct = true, showLabel = true;
+              int accent = 0xFF4FC3F7;
+              GlyphFont font = GlyphFont.get(0);
+
+              final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+              final Path path = new Path();
+              final Path path2 = new Path();
+              final Path border = new Path();
+              final RectF rf = new RectF();
+              final PathMeasure pm = new PathMeasure();
+              final int[] rainbow = new int[120];
+              private final Path bolt = new Path();
+              private final HashMap<Integer, RadialGradient> glows = new HashMap<Integer, RadialGradient>();
+              private final PorterDuffXfermode screen = new PorterDuffXfermode(PorterDuff.Mode.SCREEN);
+              private LinearGradient lg;
+              private int lgTop, lgBot;
+              private float lgH;
+              private float borderW = -1f, borderH = -1f;
+              float borderLen;
+
+              Env() {
+                  float[] hsv = new float[3];
+                  for (int i = 0; i < rainbow.length; i++) {
+                      hsv[0] = i * 360f / rainbow.length; hsv[1] = 0.75f; hsv[2] = 1f;
+                      rainbow[i] = Color.HSVToColor(hsv);
+                  }
+                  bolt.moveTo(0.62f, 0f); bolt.lineTo(0.12f, 0.58f); bolt.lineTo(0.45f, 0.58f);
+                  bolt.lineTo(0.34f, 1f); bolt.lineTo(0.88f, 0.38f); bolt.lineTo(0.54f, 0.38f);
+                  bolt.close();
+              }
+
+              void begin(Canvas canvas, float width, float height, float time, float delta) {
+                  c = canvas; w = width; h = height; t = time; dt = delta;
+                  u = Math.min(w, h) * scale;
+                  cx = w * 0.5f; cy = h * (0.5f + offY);
+                  float k = Math.min(1f, t / 0.7f);
+                  enter = k * k * (3f - 2f * k);
+                  p.setShader(null); p.setXfermode(null);
+              }
+
+              // ------------------------------------------------------------------ math
+              static float sin(float a) { return (float) Math.sin(a); }
+              static float cos(float a) { return (float) Math.cos(a); }
+              static float sqrt(float a) { return (float) Math.sqrt(a); }
+              static float pow(float a, float b) { return (float) Math.pow(a, b); }
+              static float abs(float a) { return a < 0f ? -a : a; }
+              static float clamp(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
+              static float lerp(float a, float b, float k) { return a + (b - a) * k; }
+              static float fract(float x) { return x - (float) Math.floor(x); }
+              static float smooth(float x) { x = clamp(x, 0f, 1f); return x * x * (3f - 2f * x); }
+              static float rnd(int n) {
+                  n = (n << 13) ^ n;
+                  n = n * (n * n * 15731 + 789221) + 1376312589;
+                  return (n & 0x7fffffff) / 2147483647f;
+              }
+
+              // ---------------------------------------------------------------- colors
+              int col(int own) { return useAccent ? accent : own; }
+
+              static int al(int color, float a) {
+                  int v = (int) (clamp(a, 0f, 1f) * 255f + 0.5f);
+                  return (v << 24) | (color & 0x00FFFFFF);
+              }
+
+              static int mix(int a, int b, float k) {
+                  k = clamp(k, 0f, 1f);
+                  int r = (int) (((a >> 16) & 255) * (1f - k) + ((b >> 16) & 255) * k);
+                  int g = (int) (((a >> 8) & 255) * (1f - k) + ((b >> 8) & 255) * k);
+                  int bl = (int) ((a & 255) * (1f - k) + (b & 255) * k);
+                  return 0xFF000000 | (r << 16) | (g << 8) | bl;
+              }
+
+              void blend(boolean on) { p.setXfermode(on ? screen : null); }
+
+              // ------------------------------------------------------------ primitives
+              void bg(int color, float a) { if (a > 0.003f) c.drawColor(al(color, a)); }
+
+              void ring(float x, float y, float r, float sw, int color, float a) {
+                  if (a <= 0.003f || r <= 0f) return;
+                  p.setShader(null); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(sw); p.setColor(al(color, a));
+                  c.drawCircle(x, y, r, p);
+              }
+
+              void disc(float x, float y, float r, int color, float a) {
+                  if (a <= 0.003f || r <= 0f) return;
+                  p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(al(color, a));
+                  c.drawCircle(x, y, r, p);
+              }
+
+              void arc(float x, float y, float r, float start, float sweep, float sw, int color, float a, boolean round) {
+                  if (a <= 0.003f || r <= 0f) return;
+                  rf.set(x - r, y - r, x + r, y + r);
+                  p.setShader(null); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(sw);
+                  p.setStrokeCap(round ? Paint.Cap.ROUND : Paint.Cap.BUTT); p.setColor(al(color, a));
+                  c.drawArc(rf, start, sweep, false, p);
+              }
+
+              void fillArc(float x, float y, float r, float start, float sweep, int color, float a) {
+                  if (a <= 0.003f) return;
+                  rf.set(x - r, y - r, x + r, y + r);
+                  p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(al(color, a));
+                  c.drawArc(rf, start, sweep, true, p);
+              }
+
+              void line(float x1, float y1, float x2, float y2, float sw, int color, float a, boolean round) {
+                  if (a <= 0.003f) return;
+                  p.setShader(null); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(sw);
+                  p.setStrokeCap(round ? Paint.Cap.ROUND : Paint.Cap.BUTT); p.setColor(al(color, a));
+                  c.drawLine(x1, y1, x2, y2, p);
+              }
+
+              void rrect(float l, float tp, float r, float b, float rad, int color, float a) {
+                  if (a <= 0.003f) return;
+                  rf.set(l, tp, r, b);
+                  p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(al(color, a));
+                  c.drawRoundRect(rf, rad, rad, p);
+              }
+
+              void rrectStroke(float l, float tp, float r, float b, float rad, float sw, int color, float a) {
+                  if (a <= 0.003f) return;
+                  rf.set(l, tp, r, b);
+                  p.setShader(null); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(sw); p.setColor(al(color, a));
+                  c.drawRoundRect(rf, rad, rad, p);
+              }
+
+              void strokePath(Path pa, float sw, int color, float a) {
+                  if (a <= 0.003f) return;
+                  p.setShader(null); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(sw);
+                  p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND); p.setColor(al(color, a));
+                  c.drawPath(pa, p);
+              }
+
+              void fillPath(Path pa, int color, float a) {
+                  if (a <= 0.003f) return;
+                  p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(al(color, a));
+                  c.drawPath(pa, p);
+              }
+
+              void glow(float x, float y, float r, int color, float a) {
+                  if (a <= 0.003f || r <= 0.5f) return;
+                  int key = color & 0x00FFFFFF;
+                  RadialGradient g = glows.get(key);
+                  if (g == null) {
+                      g = new RadialGradient(0f, 0f, 1f,
+                          new int[]{0xFF000000 | key, (0x66 << 24) | key, key},
+                          new float[]{0f, 0.38f, 1f}, Shader.TileMode.CLAMP);
+                      glows.put(key, g);
+                  }
+                  p.setStyle(Paint.Style.FILL);
+                  p.setShader(g);
+                  p.setColor(0xFFFFFFFF);
+                  p.setAlpha((int) (clamp(a, 0f, 1f) * 255f));
+                  c.save(); c.translate(x, y); c.scale(r, r);
+                  c.drawCircle(0f, 0f, 1f, p);
+                  c.restore();
+                  p.setShader(null);
+              }
+
+              void vgrad(int top, int bot, float a) {
+                  if (a <= 0.003f) return;
+                  if (lg == null || lgTop != top || lgBot != bot || lgH != h) {
+                      lg = new LinearGradient(0f, 0f, 0f, h, top, bot, Shader.TileMode.CLAMP);
+                      lgTop = top; lgBot = bot; lgH = h;
+                  }
+                  p.setStyle(Paint.Style.FILL);
+                  p.setShader(lg);
+                  p.setColor(0xFFFFFFFF);
+                  p.setAlpha((int) (clamp(a, 0f, 1f) * 255f));
+                  c.drawRect(0f, 0f, w, h, p);
+                  p.setShader(null);
+              }
+
+              /** y is the vertical CENTER of the bolt, size its height */
+              void bolt(float x, float y, float size, int color, float a, float fill) {
+                  if (a <= 0.003f) return;
+                  p.setShader(null);
+                  c.save();
+                  c.translate(x - size * 0.5f, y - size * 0.5f);
+                  c.scale(size, size);
+                  p.setStyle(Paint.Style.FILL);
+                  p.setColor(al(color, fill < 1f ? a * 0.22f : a));
+                  c.drawPath(bolt, p);
+                  if (fill > 0f && fill < 1f) {
+                      c.save();
+                      c.clipRect(0f, 1f - fill, 1f, 1f);
+                      p.setColor(al(color, a));
+                      c.drawPath(bolt, p);
+                      c.restore();
+                  }
+                  c.restore();
+              }
+
+              void sparkle(float x, float y, float r, int color, float a) {
+                  float sw = Math.max(1f, r * 0.18f);
+                  line(x - r, y, x + r, y, sw, color, a, true);
+                  line(x, y - r, x, y + r, sw, color, a, true);
+                  disc(x, y, r * 0.28f, 0xFFFFFFFF, a);
+              }
+
+              // ------------------------------------------------------------ border path
+              void ensureBorder() {
+                  if (borderW == w && borderH == h) return;
+                  borderW = w; borderH = h;
+                  float inset = Math.max(2f, w * 0.004f);
+                  float rad = w * 0.11f;
+                  rf.set(inset, inset, w - inset, h - inset);
+                  border.reset();
+                  border.addRoundRect(rf, rad, rad, Path.Direction.CW);
+                  pm.setPath(border, true);
+                  borderLen = pm.getLength();
+              }
+
+              /** strokes the distance interval [s0,s1] of the current pm path; wraps around. */
+              void seg(float s0, float s1, float sw, int color, float a) {
+                  if (a <= 0.003f || borderLen <= 0f) return;
+                  float len = borderLen;
+                  float d = s1 - s0;
+                  s0 = ((s0 % len) + len) % len;
+                  s1 = s0 + d;
+                  path2.reset();
+                  if (s1 > len) {
+                      pm.getSegment(s0, len, path2, true);
+                      pm.getSegment(0f, s1 - len, path2, true);
+                  } else {
+                      pm.getSegment(s0, s1, path2, true);
+                  }
+                  strokePath(path2, sw, color, a);
+              }
+
+              // ------------------------------------------------------------------ text
+              void setFont(int id) { font = GlyphFont.get(id); }
+
+              /** y is TOP of text. align 0=left 1=center 2=right */
+              void text(String s, float x, float y, float hh, int color, float a, int align) {
+                  if (a <= 0.003f || s == null || s.length() == 0) return;
+                  float wv = font.width(s, hh);
+                  float sx = align == 1 ? x - wv * 0.5f : (align == 2 ? x - wv : x);
+                  font.draw(c, p, s, sx, y + hh, hh, color, a);
+              }
+
+              void chr(char ch, float x, float y, float hh, int color, float a) {
+                  if (a <= 0.003f) return;
+                  font.drawCh(c, p, ch, x, y + hh, hh, color, a);
+              }
+
+              /** level number with a small percent sign, horizontally centered at x, y = top */
+              void percent(float x, float y, float hh, int color, float a) {
+                  if (!showPct || a <= 0.003f) return;
+                  float pw = hh * 0.36f;
+                  float nw = font.width(lvlStr, hh);
+                  float gp = hh * 0.07f;
+                  float pcw = font.width("%", pw);
+                  float sx = x - (nw + gp + pcw) * 0.5f;
+                  font.draw(c, p, lvlStr, sx, y + hh, hh, color, a);
+                  font.draw(c, p, "%", sx + nw + gp, y + hh, pw, color, a);
+              }
+
+              void label(String s, float x, float y, float hh, int color, float a) {
+                  if (!showLabel) return;
+                  text(s, x, y, hh, color, a, 1);
+              }
+          }
+          ONECHARGE_EOF_CORE
+          mkdir -p "$(dirname 'app/src/main/java/com/rephoy/onecharge/GlyphFont.java')"
+          cat > 'app/src/main/java/com/rephoy/onecharge/GlyphFont.java' <<'ONECHARGE_EOF_CORE'
+          package com.rephoy.onecharge;
+
+          import android.graphics.Canvas;
+          import android.graphics.Matrix;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.graphics.PathMeasure;
+
+          /**
+           * OneCharge original vector fonts. Every glyph is generated from code (no font files,
+           * no third-party licenses). Digits, percent, a few punctuation marks and the capital
+           * letters needed for charging labels are available.
+           */
+          final class GlyphFont {
+              static final int MODE_STROKE = 0, MODE_DOT = 1, MODE_PIXEL = 2, MODE_OUTLINE = 3, MODE_SEG = 4;
+              static final int COLS = 5, ROWS = 7;
+              static final String CHARS = "0123456789%.WACEFGHILNOPRSTUV";
+
+              static final String[] NAMES = {
+                  "OC Halo Light", "OC Wave Round", "OC Dot Matrix", "OC Pixel Grid", "OC Velocity Italic",
+                  "OC Square Tech", "OC Slim Mono", "OC Smooth Sans", "OC Segment", "OC Outline Bold",
+                  "OC Condensed", "OC Soft Display", "OC Hairline", "OC Heavy Round"
+              };
+              private static final GlyphFont[] CACHE = new GlyphFont[NAMES.length];
+
+              static synchronized GlyphFont get(int id) {
+                  if (id < 0 || id >= NAMES.length) id = 0;
+                  if (CACHE[id] == null) CACHE[id] = create(id);
+                  return CACHE[id];
+              }
+
+              private static GlyphFont create(int id) {
+                  switch (id) {
+                      case 0: return new GlyphFont(MODE_STROKE, 0.060f, 0.52f, 0.20f, 2.0f, 0f, true);
+                      case 1: return new GlyphFont(MODE_STROKE, 0.150f, 0.46f, 0.08f, 2.2f, 0f, true);
+                      case 2: return new GlyphFont(MODE_DOT, 0f, 0f, 0f, 2f, 0f, true);
+                      case 3: return new GlyphFont(MODE_PIXEL, 0f, 0f, 0f, 2f, 0f, false);
+                      case 4: return new GlyphFont(MODE_STROKE, 0.130f, 0.44f, 0.07f, 3.0f, 0.20f, false);
+                      case 5: return new GlyphFont(MODE_STROKE, 0.100f, 0.50f, 0.12f, 5.0f, 0f, false);
+                      case 6: return new GlyphFont(MODE_STROKE, 0.075f, 0.42f, 0.20f, 2.3f, 0f, true);
+                      case 7: return new GlyphFont(MODE_STROKE, 0.095f, 0.48f, 0.14f, 2.1f, 0f, true);
+                      case 8: return new GlyphFont(MODE_SEG, 0.110f, 0.48f, 0.16f, 4.5f, 0f, true);
+                      case 9: return new GlyphFont(MODE_OUTLINE, 0.200f, 0.46f, 0.12f, 2.6f, 0f, true);
+                      case 10: return new GlyphFont(MODE_STROKE, 0.120f, 0.36f, 0.07f, 3.2f, 0f, false);
+                      case 11: return new GlyphFont(MODE_STROKE, 0.085f, 0.52f, 0.16f, 2.0f, 0f, true);
+                      case 12: return new GlyphFont(MODE_STROKE, 0.028f, 0.50f, 0.28f, 2.0f, 0f, false);
+                      default: return new GlyphFont(MODE_STROKE, 0.220f, 0.50f, 0.08f, 2.6f, 0f, true);
+                  }
+              }
+
+              final int mode;
+              final float stroke, wid, gap, rd, slant;
+              final boolean round;
+              private final Path[] g = new Path[128];
+              private final boolean[][] cells = new boolean[128][];
+
+              private GlyphFont(int mode, float stroke, float wid, float gap, float rd, float slant, boolean round) {
+                  this.mode = mode; this.stroke = stroke; this.wid = wid; this.gap = gap;
+                  this.rd = rd; this.slant = slant; this.round = round;
+                  boolean dots = (mode == MODE_DOT || mode == MODE_PIXEL);
+                  for (int i = 0; i < CHARS.length(); i++) {
+                      char ch = CHARS.charAt(i);
+                      Path raw = make(ch);
+                      if (dots) {
+                          cells[ch] = rasterize(raw);
+                      } else {
+                          Matrix m = new Matrix();
+                          m.setScale(wid, 1f - stroke);
+                          m.postTranslate(stroke * 0.5f, stroke * 0.5f);
+                          raw.transform(m);
+                          g[ch] = raw;
+                      }
+                  }
+              }
+
+              private static boolean[] rasterize(Path raw) {
+                  boolean[] out = new boolean[COLS * ROWS];
+                  PathMeasure pm = new PathMeasure(raw, false);
+                  float[] pos = new float[2];
+                  do {
+                      float len = pm.getLength();
+                      for (float d = 0f; d <= len; d += 0.008f) {
+                          pm.getPosTan(d, pos, null);
+                          int cc = Math.round(pos[0] * (COLS - 1));
+                          int rr = Math.round(pos[1] * (ROWS - 1));
+                          if (cc < 0) cc = 0; if (cc > COLS - 1) cc = COLS - 1;
+                          if (rr < 0) rr = 0; if (rr > ROWS - 1) rr = ROWS - 1;
+                          out[rr * COLS + cc] = true;
+                      }
+                  } while (pm.nextContour());
+                  return out;
+              }
+
+              // ---------------------------------------------------------------- geometry
+              private static float sg(float v) { return v < 0f ? -1f : 1f; }
+
+              private void arc(Path p, float cx, float cy, float rx, float ry, float a0, float a1, boolean mv) {
+                  int n = Math.max(8, (int) (Math.abs(a1 - a0) / 8f));
+                  for (int i = 0; i <= n; i++) {
+                      float a = (float) Math.toRadians(a0 + (a1 - a0) * i / n);
+                      float cs = (float) Math.cos(a), sn = (float) Math.sin(a);
+                      float x = cx + rx * sg(cs) * (float) Math.pow(Math.abs(cs), 2f / rd);
+                      float y = cy + ry * sg(sn) * (float) Math.pow(Math.abs(sn), 2f / rd);
+                      if (i == 0 && mv) p.moveTo(x, y); else p.lineTo(x, y);
+                  }
+              }
+
+              private static final String[] SEG_DEF = {
+                  "abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg"
+              };
+
+              private void seg(Path p, char s) {
+                  switch (s) {
+                      case 'a': p.moveTo(0.08f, 0f); p.lineTo(0.92f, 0f); break;
+                      case 'b': p.moveTo(1f, 0.08f); p.lineTo(1f, 0.46f); break;
+                      case 'c': p.moveTo(1f, 0.54f); p.lineTo(1f, 0.92f); break;
+                      case 'd': p.moveTo(0.08f, 1f); p.lineTo(0.92f, 1f); break;
+                      case 'e': p.moveTo(0f, 0.54f); p.lineTo(0f, 0.92f); break;
+                      case 'f': p.moveTo(0f, 0.08f); p.lineTo(0f, 0.46f); break;
+                      default: p.moveTo(0.08f, 0.5f); p.lineTo(0.92f, 0.5f); break;
+                  }
+              }
+
+              private Path make(char ch) {
+                  Path p = new Path();
+                  if (mode == MODE_SEG && ch >= '0' && ch <= '9') {
+                      String d = SEG_DEF[ch - '0'];
+                      for (int i = 0; i < d.length(); i++) seg(p, d.charAt(i));
+                      return p;
+                  }
+                  switch (ch) {
+                      case '0': case 'O':
+                          arc(p, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 360f, true); p.close(); break;
+                      case '1':
+                          p.moveTo(0.14f, 0.22f); p.lineTo(0.52f, 0f); p.lineTo(0.52f, 1f); break;
+                      case '2':
+                          arc(p, 0.5f, 0.27f, 0.5f, 0.27f, 180f, 385f, true);
+                          p.lineTo(0f, 1f); p.lineTo(1f, 1f); break;
+                      case '3':
+                          arc(p, 0.48f, 0.25f, 0.46f, 0.25f, 200f, 450f, true);
+                          arc(p, 0.5f, 0.75f, 0.5f, 0.25f, 270f, 520f, false); break;
+                      case '4':
+                          p.moveTo(0.74f, 1f); p.lineTo(0.74f, 0f); p.lineTo(0f, 0.68f); p.lineTo(1f, 0.68f); break;
+                      case '5':
+                          p.moveTo(0.92f, 0f); p.lineTo(0.14f, 0f); p.lineTo(0.08f, 0.46f);
+                          arc(p, 0.5f, 0.72f, 0.5f, 0.28f, 235f, 520f, false); break;
+                      case '6':
+                          arc(p, 0.5f, 0.7f, 0.5f, 0.3f, 0f, 360f, true); p.close();
+                          p.moveTo(0f, 0.7f); p.quadTo(0f, 0.02f, 0.88f, 0.02f); break;
+                      case '7':
+                          p.moveTo(0f, 0f); p.lineTo(1f, 0f); p.lineTo(0.36f, 1f); break;
+                      case '8':
+                          arc(p, 0.5f, 0.25f, 0.42f, 0.25f, 0f, 360f, true); p.close();
+                          arc(p, 0.5f, 0.75f, 0.5f, 0.25f, 0f, 360f, true); p.close(); break;
+                      case '9':
+                          arc(p, 0.5f, 0.3f, 0.5f, 0.3f, 0f, 360f, true); p.close();
+                          p.moveTo(1f, 0.3f); p.quadTo(1f, 0.98f, 0.12f, 0.98f); break;
+                      case '%':
+                          arc(p, 0.2f, 0.2f, 0.2f, 0.2f, 0f, 360f, true); p.close();
+                          arc(p, 0.8f, 0.8f, 0.2f, 0.2f, 0f, 360f, true); p.close();
+                          p.moveTo(0.95f, 0f); p.lineTo(0.05f, 1f); break;
+                      case '.':
+                          p.moveTo(0f, 0.93f); p.lineTo(0f, 1f); break;
+                      case 'A':
+                          p.moveTo(0f, 1f); p.lineTo(0.5f, 0f); p.lineTo(1f, 1f);
+                          p.moveTo(0.2f, 0.64f); p.lineTo(0.8f, 0.64f); break;
+                      case 'C':
+                          arc(p, 0.5f, 0.5f, 0.5f, 0.5f, -40f, -320f, true); break;
+                      case 'E':
+                          p.moveTo(1f, 0f); p.lineTo(0f, 0f); p.lineTo(0f, 1f); p.lineTo(1f, 1f);
+                          p.moveTo(0f, 0.5f); p.lineTo(0.8f, 0.5f); break;
+                      case 'F':
+                          p.moveTo(1f, 0f); p.lineTo(0f, 0f); p.lineTo(0f, 1f);
+                          p.moveTo(0f, 0.5f); p.lineTo(0.8f, 0.5f); break;
+                      case 'G':
+                          arc(p, 0.5f, 0.5f, 0.5f, 0.5f, -40f, -320f, true);
+                          p.lineTo(1f, 0.55f); p.lineTo(0.55f, 0.55f); break;
+                      case 'H':
+                          p.moveTo(0f, 0f); p.lineTo(0f, 1f); p.moveTo(1f, 0f); p.lineTo(1f, 1f);
+                          p.moveTo(0f, 0.5f); p.lineTo(1f, 0.5f); break;
+                      case 'I':
+                          p.moveTo(0.5f, 0f); p.lineTo(0.5f, 1f); break;
+                      case 'L':
+                          p.moveTo(0f, 0f); p.lineTo(0f, 1f); p.lineTo(1f, 1f); break;
+                      case 'N':
+                          p.moveTo(0f, 1f); p.lineTo(0f, 0f); p.lineTo(1f, 1f); p.lineTo(1f, 0f); break;
+                      case 'P':
+                          p.moveTo(0f, 1f); p.lineTo(0f, 0f); p.lineTo(0.6f, 0f);
+                          arc(p, 0.6f, 0.27f, 0.4f, 0.27f, -90f, 90f, false); p.lineTo(0f, 0.54f); break;
+                      case 'R':
+                          p.moveTo(0f, 1f); p.lineTo(0f, 0f); p.lineTo(0.6f, 0f);
+                          arc(p, 0.6f, 0.27f, 0.4f, 0.27f, -90f, 90f, false); p.lineTo(0f, 0.54f);
+                          p.moveTo(0.5f, 0.54f); p.lineTo(1f, 1f); break;
+                      case 'S':
+                          arc(p, 0.5f, 0.25f, 0.5f, 0.25f, -30f, -270f, true);
+                          arc(p, 0.5f, 0.75f, 0.5f, 0.25f, -90f, 150f, false); break;
+                      case 'T':
+                          p.moveTo(0f, 0f); p.lineTo(1f, 0f); p.moveTo(0.5f, 0f); p.lineTo(0.5f, 1f); break;
+                      case 'U':
+                          p.moveTo(0f, 0f); p.lineTo(0f, 0.6f);
+                          arc(p, 0.5f, 0.6f, 0.5f, 0.4f, 180f, 0f, false); p.lineTo(1f, 0f); break;
+                      case 'V':
+                          p.moveTo(0f, 0f); p.lineTo(0.5f, 1f); p.lineTo(1f, 0f); break;
+                      case 'W':
+                          p.moveTo(0f, 0f); p.lineTo(0.25f, 1f); p.lineTo(0.5f, 0.3f);
+                          p.lineTo(0.75f, 1f); p.lineTo(1f, 0f); break;
+                      default: break;
+                  }
+                  return p;
+              }
+
+              // ---------------------------------------------------------------- metrics
+              private boolean dots() { return mode == MODE_DOT || mode == MODE_PIXEL; }
+
+              /** advance in units of text height */
+              private float adv(char ch) {
+                  if (dots()) {
+                      float cell = 1f / (ROWS - 1);
+                      if (ch == ' ') return 3f * cell;
+                      if (ch == '.') return 2.2f * cell;
+                      return (COLS - 1 + 1.8f) * cell;
+                  }
+                  if (ch == ' ') return wid * 0.6f;
+                  if (ch == '.') return stroke + gap * 0.8f;
+                  if (ch == '1' && mode != MODE_SEG) return wid * 0.62f + stroke + gap;
+                  return wid + stroke + gap;
+              }
+
+              private float off(char ch) {
+                  if (dots()) return 0f;
+                  if (ch == '1' && mode != MODE_SEG) return -0.19f * wid;
+                  if (ch == '.') return stroke * 0.5f;
+                  return 0f;
+              }
+
+              float width(String s, float hh) {
+                  float sum = 0f;
+                  for (int i = 0; i < s.length(); i++) sum += adv(s.charAt(i));
+                  float trail = dots() ? 1.8f / (ROWS - 1) : gap;
+                  return Math.max(0f, sum - trail) * hh;
+              }
+
+              // ---------------------------------------------------------------- drawing
+              void draw(Canvas c, Paint p, String s, float x, float base, float hh, int color, float a) {
+                  float px = x;
+                  for (int i = 0; i < s.length(); i++) {
+                      char ch = s.charAt(i);
+                      drawCh(c, p, ch, px, base, hh, color, a);
+                      px += adv(ch) * hh;
+                  }
+              }
+
+              void drawCh(Canvas c, Paint p, char ch, float px, float base, float hh, int color, float a) {
+                  if (ch < 0 || ch >= 128) return;
+                  p.setShader(null);
+                  float ox = px + off(ch) * hh;
+                  if (dots()) {
+                      boolean[] cl = cells[ch];
+                      if (cl == null) return;
+                      float cell = hh / (ROWS - 1);
+                      float r = mode == MODE_PIXEL ? cell * 0.46f : cell * 0.40f;
+                      float y0 = base - hh;
+                      p.setStyle(Paint.Style.FILL);
+                      p.setColor(Env.al(color, a));
+                      for (int rr = 0; rr < ROWS; rr++) {
+                          for (int cc = 0; cc < COLS; cc++) {
+                              if (!cl[rr * COLS + cc]) continue;
+                              float X = ox + cc * cell, Y = y0 + rr * cell;
+                              if (mode == MODE_PIXEL) c.drawRect(X - r, Y - r, X + r, Y + r, p);
+                              else c.drawCircle(X, Y, r, p);
+                          }
+                      }
+                      return;
+                  }
+                  Path gp = g[ch];
+                  if (gp == null) return;
+                  c.save();
+                  c.translate(ox, base);
+                  if (slant != 0f) c.skew(-slant, 0f);
+                  c.scale(hh, hh);
+                  c.translate(0f, -1f);
+                  p.setStyle(Paint.Style.STROKE);
+                  p.setStrokeJoin(Paint.Join.ROUND);
+                  p.setStrokeCap(round ? Paint.Cap.ROUND : Paint.Cap.BUTT);
+                  p.setStrokeWidth(stroke);
+                  p.setColor(Env.al(color, a));
+                  c.drawPath(gp, p);
+                  if (mode == MODE_OUTLINE) {
+                      p.setStrokeWidth(stroke * 0.52f);
+                      p.setColor(Env.al(0xFF000000, a * 0.92f));
+                      c.drawPath(gp, p);
+                  }
+                  c.restore();
+              }
+          }
+          ONECHARGE_EOF_CORE
+          mkdir -p "$(dirname 'app/src/main/java/com/rephoy/onecharge/Styles.java')"
+          cat > 'app/src/main/java/com/rephoy/onecharge/Styles.java' <<'ONECHARGE_EOF_CORE'
+          package com.rephoy.onecharge;
+
+          import android.graphics.Canvas;
+          import android.graphics.Path;
+
+          /** All 39 charging animations. Every style is a pure function of time: no state, no allocation. */
+          final class Styles {
+              static final String[] NAMES = {
+                  "Orbit Ring", "Wireless Pulse", "Neon Bolt", "HyperOS Ripple", "MIUI Purple Wave",
+                  "Nothing Dot Ring", "Nothing Pixel Bar", "Pure Android", "OriginOS Orb", "Veins",
+                  "One UI Spin", "SuperVOOC Rush", "Liquid Circle", "Battery Capsule", "Lightning Storm",
+                  "Edge Comet", "Aurora", "Plasma Orb", "Radar Sweep", "Digital Rain",
+                  "Hex Pulse", "Galaxy Vortex", "Segment Ring", "Double Helix", "Meteor Shower",
+                  "Heartbeat", "Equalizer", "Sonar", "Electric Arc", "Fireflies",
+                  "Spectrum Ring", "Glitch", "Hologram", "Triple Rings", "Raindrops",
+                  "Lava Bubbles", "Warp Speed", "Ink Drop", "Border Snake"
+              };
+              static final int[] FONTS = {
+                  0, 11, 10, 1, 6,
+                  2, 3, 11, 7, 12,
+                  7, 4, 1, 11, 10,
+                  12, 11, 13, 5, 8,
+                  5, 12, 7, 11, 0,
+                  3, 10, 5, 9, 12,
+                  1, 8, 5, 7, 0,
+                  13, 4, 11, 10
+              };
+              static final int COUNT = NAMES.length;
+
+              private static final int[] PAL_SOFT = {0xFFFFFFFF, 0xFFFFB8E6, 0xFFB8F2FF, 0xFFFFF2B0, 0xFFD2C4FF};
+              private static final int[] PAL_HYPER = {0xFF4D8DFF, 0xFFA06BFF, 0xFF36E1E6, 0xFF6AA8FF, 0xFF8F7BFF};
+              private static final int[] PAL_AURORA = {0xFF2BFFA6, 0xFF3D8BFF, 0xFFB44DFF, 0xFF22E0D0, 0xFF5CFF7A};
+              private static final int[] PAL_LAVA = {0xFFFF8A00, 0xFFFF3D6E, 0xFFFFD23F, 0xFFFF5E3A, 0xFFE63FA4};
+              private static final int[] PAL_INK = {0xFF18C7B0, 0xFFC94BFF, 0xFF6B6BFF};
+              private static final int[] PAL_WARP = {0xFFFFFFFF, 0xFFBFE3FF, 0xFF7FD0FF, 0xFFE0F4FF};
+
+              static void draw(int id, Env e) {
+                  e.setFont(FONTS[id]);
+                  switch (id) {
+                      case 0: s00(e); break;
+                      case 1: s01(e); break;
+                      case 2: s02(e); break;
+                      case 3: s03(e); break;
+                      case 4: s04(e); break;
+                      case 5: s05(e); break;
+                      case 6: s06(e); break;
+                      case 7: s07(e); break;
+                      case 8: s08(e); break;
+                      case 9: s09(e); break;
+                      case 10: s10(e); break;
+                      case 11: s11(e); break;
+                      case 12: s12(e); break;
+                      case 13: s13(e); break;
+                      case 14: s14(e); break;
+                      case 15: s15(e); break;
+                      case 16: s16(e); break;
+                      case 17: s17(e); break;
+                      case 18: s18(e); break;
+                      case 19: s19(e); break;
+                      case 20: s20(e); break;
+                      case 21: s21(e); break;
+                      case 22: s22(e); break;
+                      case 23: s23(e); break;
+                      case 24: s24(e); break;
+                      case 25: s25(e); break;
+                      case 26: s26(e); break;
+                      case 27: s27(e); break;
+                      case 28: s28(e); break;
+                      case 29: s29(e); break;
+                      case 30: s30(e); break;
+                      case 31: s31(e); break;
+                      case 32: s32(e); break;
+                      case 33: s33(e); break;
+                      case 34: s34(e); break;
+                      case 35: s35(e); break;
+                      case 36: s36(e); break;
+                      case 37: s37(e); break;
+                      case 38: s38(e); break;
+                      default: s00(e); break;
+                  }
+              }
+
+              // 00 -- Orbit Ring: thin breathing ring, rotating light head, drifting sparkles (clone of the reference clip)
+              static void s00(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int col = e.col(0xFFFFFFFF);
+                  float R = 0.27f * u * (0.88f + 0.12f * en), sw = 0.0135f * u;
+                  float br = 0.5f + 0.5f * Env.sin(t * 2.1f);
+                  e.ring(cx, cy, R, sw * 4.5f, col, 0.05f * en * (0.5f + br));
+                  e.ring(cx, cy, R, sw, col, en * (0.38f + 0.42f * br));
+                  float head = (t * 210f) % 360f;
+                  for (int i = 0; i < 30; i++) {
+                      float k = i / 30f;
+                      float a = (1f - k) * (1f - k);
+                      e.arc(cx, cy, R, head - k * 120f - 4f, 5f, sw * (1.5f - 0.5f * k), col, en * a * 0.95f, true);
+                  }
+                  float hr = head * Env.PI / 180f;
+                  float hx = cx + R * Env.cos(hr), hy = cy + R * Env.sin(hr);
+                  e.glow(hx, hy, sw * 9f, col, 0.85f * en);
+                  e.disc(hx, hy, sw * 0.9f, 0xFFFFFFFF, en);
+                  for (int i = 0; i < 70; i++) {
+                      float ang = Env.rnd(i * 3) * Env.TAU + t * (0.05f + 0.12f * Env.rnd(i * 3 + 2)) * ((i & 1) == 0 ? 1f : -1f);
+                      float rr = Env.sqrt(Env.rnd(i * 3 + 1)) * R * 0.96f;
+                      float x = cx + rr * Env.cos(ang);
+                      float y = cy + rr * Env.sin(ang) + Env.sin(t * 0.8f + i) * 0.006f * u;
+                      float tw = 0.5f + 0.5f * Env.sin(t * (1.5f + 3f * Env.rnd(i * 7)) + i * 1.7f);
+                      float sz = u * (0.0014f + 0.0024f * Env.rnd(i * 5));
+                      e.disc(x, y, sz, PAL_SOFT[i % 5], en * (0.25f + 0.75f * tw));
+                  }
+                  e.percent(cx, cy - 0.085f * u, 0.17f * u, col, en);
+                  e.bolt(cx, cy + 0.125f * u, 0.05f * u, col, en * 0.95f, 1f);
+              }
+
+              // 01 -- Wireless Pulse: coil icon with expanding induction rings
+              static void s01(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.07f * u, en = e.enter;
+                  int col = e.col(0xFF4FE3FF);
+                  e.glow(cx, cy, 0.5f * u, col, 0.22f * en);
+                  for (int k = 0; k < 4; k++) {
+                      float ph = Env.fract(t * 0.45f + k * 0.25f);
+                      float r = Env.lerp(0.09f * u, 0.56f * u, ph);
+                      float a = (1f - ph) * (1f - ph) * 0.8f * en;
+                      e.ring(cx, cy, r, 0.012f * u * (1f - ph * 0.6f), col, a);
+                  }
+                  for (int i = 0; i < 3; i++) {
+                      float r = (0.03f + 0.028f * i) * u;
+                      float dir = (i % 2 == 0) ? 1f : -1f;
+                      e.arc(cx, cy, r, -60f + i * 40f + t * 40f * dir, 240f, 0.012f * u, col, en, true);
+                  }
+                  e.disc(cx, cy, 0.012f * u, col, en);
+                  e.percent(cx, cy + 0.19f * u, 0.13f * u, 0xFFFFFFFF, en);
+                  e.label(e.wireless ? "WIRELESS CHARGING" : e.tier, cx, cy + 0.36f * u, 0.028f * u, col, en * 0.9f);
+              }
+
+              // 02 -- Neon Bolt: bolt that fills with the battery level, flicker + sparks
+              static void s02(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.06f * u, en = e.enter;
+                  int col = e.col(0xFFFFD43B);
+                  float fl = 0.88f + 0.12f * Env.sin(t * 13f) * Env.sin(t * 5.3f);
+                  e.glow(cx, cy, 0.55f * u, col, 0.3f * en * fl);
+                  e.bolt(cx, cy, 0.62f * u * (0.9f + 0.1f * en), col, en * fl, e.level / 100f);
+                  for (int i = 0; i < 12; i++) {
+                      float ph = Env.fract(t * 0.8f + Env.rnd(i));
+                      float ang = Env.rnd(i + 40) * Env.TAU;
+                      float r0 = 0.2f * u + ph * 0.3f * u;
+                      float r1 = r0 + 0.04f * u * (1f - ph);
+                      e.line(cx + r0 * Env.cos(ang), cy + r0 * Env.sin(ang), cx + r1 * Env.cos(ang), cy + r1 * Env.sin(ang),
+                          0.006f * u, col, (1f - ph) * en, true);
+                  }
+                  e.percent(cx, cy + 0.36f * u, 0.14f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.52f * u, 0.028f * u, col, en * 0.9f);
+              }
+
+              // 03 -- HyperOS Ripple: wavy rings spreading across the whole screen (no island needed)
+              static void s03(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  float md = Math.max(e.w, e.h);
+                  e.bg(0xFF000000, 0.30f * en);
+                  e.glow(cx, cy, 0.7f * u, e.col(0xFF4D8DFF), 0.35f * en);
+                  for (int k = 0; k < 5; k++) {
+                      float ph = Env.fract(t * 0.30f + k * 0.2f);
+                      float r = ph * 1.1f * md * en;
+                      if (r < 2f) continue;
+                      e.path.reset();
+                      int n = 120;
+                      for (int i = 0; i <= n; i++) {
+                          float a = i * Env.TAU / n;
+                          float rr = r * (1f + 0.018f * Env.sin(a * 7f + t * 2.6f + k) + 0.010f * Env.sin(a * 11f - t * 1.7f));
+                          float x = cx + rr * Env.cos(a), y = cy + rr * Env.sin(a);
+                          if (i == 0) e.path.moveTo(x, y); else e.path.lineTo(x, y);
+                      }
+                      e.path.close();
+                      int col = e.col(PAL_HYPER[k % 5]);
+                      float a = (1f - ph) * (1f - ph);
+                      e.strokePath(e.path, 0.05f * u * (1.2f - ph), col, 0.10f * a * en);
+                      e.strokePath(e.path, 0.011f * u * (1.4f - ph), col, 0.75f * a * en);
+                  }
+                  e.percent(cx, cy - 0.1f * u, 0.2f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.17f * u, 0.03f * u, 0xFFCFE0FF, en * 0.9f);
+              }
+
+              // 04 -- MIUI Purple Wave: violet gradient, rising liquid waves, bubbles
+              static void s04(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter, w = e.w, h = e.h;
+                  int col = e.col(0xFFB07CFF);
+                  e.vgrad(0xFF140A33, 0xFF4B1FB8, 0.94f * en);
+                  float lv = e.level / 100f;
+                  float base = h * (1f - 0.12f - 0.5f * lv);
+                  for (int k = 0; k < 3; k++) {
+                      e.path.reset();
+                      e.path.moveTo(0f, h);
+                      for (float x = 0f; x <= w + 16f; x += 16f) {
+                          float y = base + h * 0.012f * Env.sin(x * 0.006f * (1f + k * 0.5f) + t * (1.4f + k * 0.6f) + k * 2f) + k * h * 0.012f;
+                          e.path.lineTo(x, y);
+                      }
+                      e.path.lineTo(w, h);
+                      e.path.close();
+                      e.fillPath(e.path, k == 0 ? 0xFFB07CFF : (k == 1 ? 0xFF8A55F0 : 0xFF6A35D8), (0.30f - k * 0.06f) * en);
+                  }
+                  for (int i = 0; i < 22; i++) {
+                      float ph = Env.fract(t * (0.08f + 0.1f * Env.rnd(i)) + Env.rnd(i + 50));
+                      float x = w * (0.1f + 0.8f * Env.rnd(i + 90)) + Env.sin(t + i) * 0.02f * w;
+                      float y = h * (1.05f - ph * 0.9f);
+                      e.ring(x, y, u * (0.008f + 0.016f * Env.rnd(i + 20)), u * 0.002f, 0xFFFFFFFF, 0.35f * en * (1f - ph * 0.5f));
+                  }
+                  e.glow(cx, cy, 0.55f * u, col, 0.25f * en);
+                  e.percent(cx, cy - 0.13f * u, 0.26f * u, 0xFFFFFFFF, en);
+                  e.bolt(cx, cy + 0.2f * u, 0.07f * u, 0xFFFFFFFF, en, 1f);
+                  e.label(e.tier, cx, cy + 0.3f * u, 0.03f * u, 0xFFE9DDFF, en * 0.9f);
+                  if (e.wattsStr.length() > 0) e.text(e.wattsStr, cx, cy + 0.36f * u, 0.035f * u, 0xFFFFFFFF, en * 0.8f, 1);
+              }
+
+              // 05 -- Nothing Dot Ring: 60 dots, comet tail, red progress marker, dot-matrix digits
+              static void s05(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.03f * u, en = e.enter;
+                  int red = e.col(0xFFD71921);
+                  e.bg(0xFF000000, 0.55f * en);
+                  int N = 60;
+                  float R = 0.3f * u;
+                  int lit = Math.round(e.level * N / 100f);
+                  float head = (t * 18f) % N;
+                  for (int i = 0; i < N; i++) {
+                      float a = (i / (float) N) * Env.TAU - 1.5708f;
+                      float x = cx + R * Env.cos(a), y = cy + R * Env.sin(a);
+                      float vis = Env.clamp(en * N * 1.1f - i, 0f, 1f);
+                      if (vis <= 0f) continue;
+                      boolean on = i < lit;
+                      float d = head - i;
+                      if (d < 0f) d += N;
+                      float tail = on ? Env.clamp(1f - d / 10f, 0f, 1f) : 0f;
+                      float r = u * 0.0085f * (1f + 0.5f * tail);
+                      int c0 = (i == lit - 1 || i == lit) ? red : 0xFFFFFFFF;
+                      e.disc(x, y, r, c0, vis * (on ? (0.55f + 0.45f * tail) : 0.16f));
+                  }
+                  e.percent(cx, cy - 0.08f * u, 0.16f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.13f * u, 0.032f * u, 0xFFFFFFFF, en * 0.8f);
+              }
+
+              // 06 -- Nothing Pixel Bar: 3x20 pixel battery with scanning column
+              static void s06(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int red = e.col(0xFFD71921);
+                  e.bg(0xFF000000, 0.6f * en);
+                  e.percent(cx, cy - 0.2f * u, 0.2f * u, 0xFFFFFFFF, en);
+                  int cols = 20, rows = 3;
+                  float cs = 0.7f * u / cols;
+                  float x0 = cx - 0.35f * u, y0 = cy + 0.02f * u;
+                  int lit = (int) (e.level / 100f * cols);
+                  int blink = ((int) (t * 3f)) % 2;
+                  float scan = (t * 14f) % (cols + 6);
+                  for (int r = 0; r < rows; r++) {
+                      for (int ci = 0; ci < cols; ci++) {
+                          float x = x0 + ci * cs, y = y0 + r * cs;
+                          boolean on = ci < lit, cur = ci == lit;
+                          float a = on ? 0.95f : 0.14f;
+                          if (cur) a = blink == 0 ? 0.95f : 0.3f;
+                          float sc = 1f - Env.clamp(Math.abs(scan - ci) / 3f, 0f, 1f);
+                          if (on) a = Math.min(1f, a + 0.35f * sc);
+                          e.rrect(x + cs * 0.1f, y + cs * 0.1f, x + cs * 0.9f, y + cs * 0.9f, cs * 0.12f, cur ? red : 0xFFFFFFFF, a * en);
+                      }
+                  }
+                  e.label(e.tier, cx, y0 + rows * cs + 0.05f * u, 0.035f * u, 0xFFFFFFFF, en * 0.7f);
+              }
+
+              // 07 -- Pure Android: wavy progress ring with a tonal bolt button
+              static void s07(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.05f * u, en = e.enter;
+                  int col = e.col(0xFF8AB4F8);
+                  float R = 0.26f * u, sw = 0.03f * u;
+                  float lv = Env.clamp(e.level / 100f, 0.02f, 1f);
+                  e.glow(cx, cy, 0.5f * u, col, 0.18f * en);
+                  e.ring(cx, cy, R, sw, col, 0.16f * en);
+                  e.path.reset();
+                  int n = 200;
+                  float sweep = lv * Env.TAU * Env.clamp(en * 1.2f, 0f, 1f);
+                  for (int i = 0; i <= n; i++) {
+                      float th = sweep * i / n;
+                      float a = th - 1.5708f;
+                      float rr = R + 0.009f * u * Env.sin(th * 14f + t * 3.2f);
+                      float x = cx + rr * Env.cos(a), y = cy + rr * Env.sin(a);
+                      if (i == 0) e.path.moveTo(x, y); else e.path.lineTo(x, y);
+                  }
+                  e.strokePath(e.path, sw, col, en);
+                  e.disc(cx, cy, 0.14f * u, col, 0.16f * en);
+                  e.bolt(cx, cy, 0.13f * u, col, en, 1f);
+                  e.percent(cx, cy + 0.25f * u, 0.11f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.4f * u, 0.026f * u, col, en * 0.9f);
+              }
+
+              // 08 -- OriginOS Orb: glass sphere with liquid, caustic light and orbiting beads
+              static void s08(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.03f * u, en = e.enter;
+                  int col = e.col(0xFF35E0C8);
+                  float R = 0.22f * u * (0.9f + 0.1f * en);
+                  e.glow(cx, cy, 0.6f * u, col, 0.28f * en);
+                  e.disc(cx, cy, R, 0xFF0A1A24, 0.55f * en);
+                  e.path.reset();
+                  e.path.addCircle(cx, cy, R, Path.Direction.CW);
+                  e.c.save();
+                  e.c.clipPath(e.path);
+                  float lv = e.level / 100f;
+                  float base = cy + R - 2f * R * lv;
+                  for (int k = 0; k < 2; k++) {
+                      e.path2.reset();
+                      e.path2.moveTo(cx - R, cy + R + 2f);
+                      for (float x = cx - R; x <= cx + R + 8f; x += 8f) {
+                          e.path2.lineTo(x, base + 0.012f * u * Env.sin(x * 0.03f + t * (1.8f + k) + k * 2f));
+                      }
+                      e.path2.lineTo(cx + R, cy + R + 2f);
+                      e.path2.close();
+                      e.fillPath(e.path2, k == 0 ? col : 0xFF4D8DFF, (k == 0 ? 0.55f : 0.35f) * en);
+                  }
+                  for (int i = 0; i < 10; i++) {
+                      float ph = Env.fract(t * (0.1f + 0.12f * Env.rnd(i)) + Env.rnd(i + 9));
+                      e.ring(cx + (Env.rnd(i + 30) - 0.5f) * R * 1.4f, cy + R - ph * 2f * R, u * (0.006f + 0.012f * Env.rnd(i + 3)), u * 0.002f, 0xFFFFFFFF, 0.5f * en);
+                  }
+                  e.c.restore();
+                  e.ring(cx, cy, R, 0.008f * u, 0xFFFFFFFF, 0.5f * en);
+                  e.arc(cx, cy, R * 0.86f, 200f, 50f, 0.012f * u, 0xFFFFFFFF, 0.55f * en, true);
+                  for (int i = 0; i < 3; i++) {
+                      float a = t * (0.9f + 0.2f * i) + i * 2.09f;
+                      float rr = R + 0.07f * u + 0.02f * u * i;
+                      e.glow(cx + rr * Env.cos(a), cy + rr * Env.sin(a), 0.035f * u, col, 0.9f * en);
+                  }
+                  for (int k = 0; k < 2; k++) {
+                      float ph = Env.fract(t * 0.35f + k * 0.5f);
+                      e.ring(cx, cy, R + ph * 0.3f * u, 0.006f * u, col, (1f - ph) * 0.45f * en);
+                  }
+                  e.percent(cx, cy - 0.05f * u, 0.11f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.38f * u, 0.028f * u, 0xFFD6FFF8, en * 0.9f);
+              }
+
+              // 09 -- Veins: glowing vessels grow from the screen edge to the core, pulses travel along them
+              static void s09(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int col = e.col(0xFFFF4D4D);
+                  float far = Math.max(e.w, e.h) * 0.72f;
+                  int V = 9, N = 14;
+                  e.bg(0xFF000000, 0.35f * en);
+                  e.glow(cx, cy, 0.6f * u, col, 0.25f * en * (0.8f + 0.2f * Env.sin(t * 3f)));
+                  for (int i = 0; i < V; i++) {
+                      float phi = i * Env.TAU / V + Env.rnd(i) * 0.4f;
+                      float sx = cx + far * Env.cos(phi), sy = cy + far * Env.sin(phi);
+                      float ex = cx + 0.05f * u * Env.cos(phi), ey = cy + 0.05f * u * Env.sin(phi);
+                      float grow = Env.smooth(en * 1.4f - i * 0.04f);
+                      float pulse = Env.fract(t * 0.35f + Env.rnd(i + 7));
+                      float px = sx, py = sy;
+                      for (int j = 1; j <= N; j++) {
+                          float f = j / (float) N;
+                          if (f > grow) break;
+                          float bx = Env.lerp(sx, ex, f), by = Env.lerp(sy, ey, f);
+                          float off = (Env.rnd(i * 50 + j) - 0.5f) * 0.16f * u * Env.sin(f * 3.1416f) * 2f;
+                          float nx = bx - Env.sin(phi) * off, ny = by + Env.cos(phi) * off;
+                          float wv = 0.004f * u * (0.6f + 1.2f * f);
+                          e.line(px, py, nx, ny, wv * 3f, col, 0.10f * en, true);
+                          e.line(px, py, nx, ny, wv, col, 0.85f * en, true);
+                          float d = Math.abs(f - pulse);
+                          if (d < 0.08f) e.glow(nx, ny, 0.03f * u, 0xFFFFFFFF, (1f - d / 0.08f) * en * 0.9f);
+                          if (j % 3 == 0 && j < N) {
+                              float ba = phi + 3.14159f + (Env.rnd(i * 70 + j) - 0.5f) * 2.2f;
+                              float bl = 0.09f * u * (1f - f) + 0.02f * u;
+                              e.line(nx, ny, nx + bl * Env.cos(ba), ny + bl * Env.sin(ba), wv * 0.6f, col, 0.55f * en, true);
+                          }
+                          px = nx; py = ny;
+                      }
+                  }
+                  e.percent(cx, cy - 0.07f * u, 0.14f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.11f * u, 0.026f * u, col, en * 0.9f);
+              }
+
+              // 10 -- One UI Spin: blue progress arc with rotating highlight and dashed inner ring
+              static void s10(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.03f * u, en = e.enter;
+                  int col = e.col(0xFF3A8DFF);
+                  float R = 0.23f * u, sw = 0.02f * u;
+                  float lv = Env.clamp(e.level / 100f, 0.01f, 1f);
+                  e.glow(cx, cy, 0.45f * u, col, 0.18f * en);
+                  e.ring(cx, cy, R, sw, 0xFFFFFFFF, 0.14f * en);
+                  float sweep = 360f * lv * Env.clamp(en * 1.2f, 0f, 1f);
+                  e.arc(cx, cy, R, -90f, sweep, sw, col, en, true);
+                  float ea = (-90f + sweep) * Env.PI / 180f;
+                  e.glow(cx + R * Env.cos(ea), cy + R * Env.sin(ea), 0.05f * u, col, 0.8f * en);
+                  e.arc(cx, cy, R, t * 240f, 60f, sw * 0.7f, 0xFFFFFFFF, 0.85f * en, true);
+                  e.arc(cx, cy, R, t * 240f + 180f, 30f, sw * 0.5f, 0xFFFFFFFF, 0.5f * en, true);
+                  for (int i = 0; i < 24; i++) {
+                      float a = i * Env.TAU / 24f - t * 0.6f;
+                      float r0 = R * 0.82f, r1 = R * 0.9f;
+                      e.line(cx + r0 * Env.cos(a), cy + r0 * Env.sin(a), cx + r1 * Env.cos(a), cy + r1 * Env.sin(a), sw * 0.3f, 0xFFFFFFFF, 0.22f * en, true);
+                  }
+                  e.percent(cx, cy - 0.06f * u, 0.13f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.33f * u, 0.028f * u, 0xFFFFFFFF, en * 0.9f);
+                  if (e.wattsStr.length() > 0) e.text(e.wattsStr, cx, cy + 0.38f * u, 0.028f * u, col, en * 0.9f, 1);
+              }
+
+              // 11 -- SuperVOOC Rush: speed streaks rushing upward behind a big italic level
+              static void s11(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int col = e.col(0xFF18F27A);
+                  e.bg(0xFF000000, 0.72f * en);
+                  for (int i = 0; i < 22; i++) {
+                      float sp = 0.5f + 0.9f * Env.rnd(i);
+                      float ph = Env.fract(t * sp * 0.7f + Env.rnd(i + 30));
+                      float x = cx + (Env.rnd(i + 60) - 0.5f) * 0.9f * e.w;
+                      float len = u * (0.15f + 0.3f * Env.rnd(i + 90));
+                      float y = e.h * (1.15f - 1.3f * ph);
+                      float a = Env.sin(ph * Env.PI) * en;
+                      e.line(x, y, x, y + len, 0.012f * u, col, a * 0.18f, true);
+                      e.line(x, y, x, y + len * 0.6f, 0.004f * u, col, a * 0.85f, true);
+                  }
+                  e.glow(cx, cy, 0.6f * u, col, 0.25f * en);
+                  e.bolt(cx, cy - 0.37f * u, 0.09f * u, col, en, 1f);
+                  e.percent(cx, cy - 0.2f * u, 0.34f * u, 0xFFFFFFFF, en);
+                  e.label("SUPERVOOC", cx, cy + 0.25f * u, 0.045f * u, col, en);
+                  if (e.wattsStr.length() > 0) e.text(e.wattsStr, cx, cy + 0.33f * u, 0.04f * u, 0xFFFFFFFF, en * 0.85f, 1);
+              }
+
+              // 12 -- Liquid Circle: big sloshing waves inside a ring
+              static void s12(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.02f * u, en = e.enter;
+                  int col = e.col(0xFF29B6F6);
+                  float R = 0.27f * u * (0.92f + 0.08f * en);
+                  e.glow(cx, cy, 0.55f * u, col, 0.2f * en);
+                  e.disc(cx, cy, R, 0xFF06141C, 0.5f * en);
+                  e.path.reset();
+                  e.path.addCircle(cx, cy, R, Path.Direction.CW);
+                  e.c.save();
+                  e.c.clipPath(e.path);
+                  float base = cy + R - 2f * R * (e.level / 100f);
+                  for (int k = 0; k < 3; k++) {
+                      e.path2.reset();
+                      e.path2.moveTo(cx - R, cy + R + 2f);
+                      for (float x = cx - R; x <= cx + R + 8f; x += 8f) {
+                          e.path2.lineTo(x, base + (0.02f + 0.006f * k) * u * Env.sin(x * (0.02f + 0.006f * k) + t * (2.2f + k * 0.7f) + k * 1.9f));
+                      }
+                      e.path2.lineTo(cx + R, cy + R + 2f);
+                      e.path2.close();
+                      e.fillPath(e.path2, Env.mix(col, 0xFF1565C0, k * 0.4f), (0.55f - k * 0.12f) * en);
+                  }
+                  for (int i = 0; i < 12; i++) {
+                      float ph = Env.fract(t * (0.12f + 0.15f * Env.rnd(i)) + Env.rnd(i + 5));
+                      e.ring(cx + (Env.rnd(i + 20) - 0.5f) * R * 1.5f, cy + R - ph * 2f * R, u * (0.005f + 0.011f * Env.rnd(i + 3)), u * 0.002f, 0xFFFFFFFF, 0.55f * en);
+                  }
+                  e.c.restore();
+                  e.ring(cx, cy, R, 0.014f * u, col, en);
+                  e.percent(cx, cy - 0.075f * u, 0.15f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.4f * u, 0.028f * u, col, en * 0.9f);
+              }
+
+              // 13 -- Battery Capsule: vertical battery that fills, wave surface and moving shine
+              static void s13(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.05f * u, en = e.enter;
+                  int col = e.col(0xFF3DDC84);
+                  float bw = 0.3f * u, bh = 0.62f * u;
+                  float l = cx - bw * 0.5f, r = cx + bw * 0.5f, tp = cy - bh * 0.5f, b = cy + bh * 0.5f;
+                  float rad = bw * 0.22f;
+                  e.glow(cx, cy, 0.55f * u, col, 0.18f * en);
+                  e.rrect(cx - bw * 0.18f, tp - 0.03f * u, cx + bw * 0.18f, tp + 0.004f * u, 0.01f * u, 0xFFFFFFFF, 0.6f * en);
+                  e.rrect(l, tp, r, b, rad, 0xFF0A120D, 0.5f * en);
+                  e.path.reset();
+                  e.rf.set(l, tp, r, b);
+                  e.path.addRoundRect(e.rf, rad, rad, Path.Direction.CW);
+                  e.c.save();
+                  e.c.clipPath(e.path);
+                  float top = b - bh * (e.level / 100f);
+                  e.path2.reset();
+                  e.path2.moveTo(l - 4f, b + 2f);
+                  for (float x = l - 4f; x <= r + 8f; x += 6f) {
+                      e.path2.lineTo(x, top + 0.008f * u * Env.sin(x * 0.05f + t * 3f));
+                  }
+                  e.path2.lineTo(r + 4f, b + 2f);
+                  e.path2.close();
+                  e.fillPath(e.path2, col, 0.85f * en);
+                  float sx = l + (Env.fract(t * 0.5f) * 1.6f - 0.3f) * bw;
+                  e.line(sx, b, sx + 0.1f * u, tp, 0.05f * u, 0xFFFFFFFF, 0.14f * en, false);
+                  e.c.restore();
+                  e.rrectStroke(l, tp, r, b, rad, 0.012f * u, 0xFFFFFFFF, 0.85f * en);
+                  e.bolt(cx, cy, 0.18f * u, 0xFFFFFFFF, en * (0.75f + 0.25f * Env.sin(t * 4f)), 1f);
+                  e.percent(cx, cy + 0.42f * u, 0.12f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.58f * u, 0.026f * u, col, en * 0.9f);
+              }
+
+              // 14 -- Lightning Storm: jagged bolts strike toward the core with screen flashes
+              static void s14(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int col = e.col(0xFFB9A6FF);
+                  e.bg(0xFF05030F, 0.5f * en);
+                  float k = t * 1.5f;
+                  int seed = (int) k;
+                  float f = k - seed;
+                  float a = f < 0.5f ? (1f - f * 2f) : 0f;
+                  a = a * a * (0.7f + 0.3f * Env.sin(f * 60f));
+                  if (a > 0.01f && en > 0.2f) {
+                      e.bg(0xFFFFFFFF, 0.10f * a);
+                      for (int b = 0; b < 2; b++) {
+                          float sx = cx + (Env.rnd(seed * 7 + b) - 0.5f) * 0.7f * e.w;
+                          float tx = cx + (Env.rnd(seed * 11 + b) - 0.5f) * 0.25f * u, ty = cy - 0.08f * u + b * 0.12f * u;
+                          float px = sx, py = 0f;
+                          int N = 14;
+                          for (int j = 1; j <= N; j++) {
+                              float ff = j / (float) N;
+                              float x = Env.lerp(sx, tx, ff) + (Env.rnd(seed * 100 + b * 31 + j) - 0.5f) * 0.14f * u * (1f - ff * 0.4f);
+                              float y = Env.lerp(0f, ty, ff);
+                              e.line(px, py, x, y, 0.02f * u, col, 0.18f * a * en, true);
+                              e.line(px, py, x, y, 0.005f * u, 0xFFFFFFFF, a * en, true);
+                              if (j == 6) {
+                                  float bx = x + (Env.rnd(seed + j) - 0.5f) * 0.4f * u, by = y + 0.18f * u;
+                                  e.line(x, y, bx, by, 0.003f * u, col, 0.8f * a * en, true);
+                              }
+                              px = x; py = y;
+                          }
+                          e.glow(tx, ty, 0.18f * u, col, 0.6f * a * en);
+                      }
+                  }
+                  e.glow(cx, cy, 0.4f * u, col, 0.18f * en);
+                  e.percent(cx, cy - 0.08f * u, 0.17f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.13f * u, 0.028f * u, col, en * 0.9f);
+              }
+
+              // 15 -- Edge Comet: light comets run around the screen edge
+              static void s15(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  e.ensureBorder();
+                  int col = e.useAccent ? e.accent : e.rainbow[((int) (t * 25f)) % 120];
+                  float len = e.borderLen;
+                  e.pm.setPath(e.border, true);
+                  e.seg(0f, len - 1f, 0.006f * u, col, 0.18f * en);
+                  for (int c2 = 0; c2 < 2; c2++) {
+                      float head = ((t * 0.32f) % 1f) * len + c2 * len * 0.5f;
+                      float tail = 0.2f * len;
+                      for (int i = 0; i < 14; i++) {
+                          float k = i / 14f;
+                          float s1 = head - k * tail, s0 = s1 - tail / 14f - 4f;
+                          float a = (1f - k) * (1f - k) * en;
+                          e.seg(s0, s1, 0.022f * u * (1f - 0.5f * k), col, 0.2f * a);
+                          e.seg(s0, s1, 0.007f * u, 0xFFFFFFFF, 0.9f * a);
+                      }
+                  }
+                  e.glow(cx, cy, 0.3f * u, col, 0.12f * en);
+                  e.percent(cx, cy - 0.075f * u, 0.15f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.11f * u, 0.026f * u, col, en * 0.9f);
+              }
+
+              // 16 -- Aurora: drifting screen-blended light clouds and silk ribbons
+              static void s16(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  e.bg(0xFF02060E, 0.55f * en);
+                  e.blend(true);
+                  for (int i = 0; i < 5; i++) {
+                      float x = e.w * (0.5f + 0.4f * Env.sin(t * 0.3f + i * 1.7f));
+                      float y = e.h * (0.55f + 0.25f * Env.sin(t * 0.23f + i * 2.3f));
+                      e.glow(x, y, 0.62f * u, e.col(PAL_AURORA[i]), 0.5f * en);
+                  }
+                  e.blend(false);
+                  for (int k = 0; k < 3; k++) {
+                      e.path.reset();
+                      for (float x = 0f; x <= e.w + 20f; x += 20f) {
+                          float y = e.h * (0.42f + 0.07f * k) + 0.05f * e.h * Env.sin(x * 0.004f + t * (0.6f + 0.2f * k) + k * 2f);
+                          if (x == 0f) e.path.moveTo(x, y); else e.path.lineTo(x, y);
+                      }
+                      int col = e.col(PAL_AURORA[k]);
+                      e.strokePath(e.path, 0.08f * u, col, 0.10f * en);
+                      e.strokePath(e.path, 0.01f * u, col, 0.7f * en);
+                  }
+                  e.percent(cx, cy - 0.08f * u, 0.16f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.12f * u, 0.028f * u, 0xFFD8FFF0, en * 0.9f);
+              }
+
+              // 17 -- Plasma Orb: crackling filaments inside a glass sphere
+              static void s17(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.02f * u, en = e.enter;
+                  int col = e.col(0xFFC07CFF);
+                  float R = 0.27f * u;
+                  e.glow(cx, cy, 0.6f * u, col, 0.32f * en);
+                  e.disc(cx, cy, R, 0xFF12031F, 0.5f * en);
+                  int seed = (int) (t * 12f);
+                  for (int i = 0; i < 9; i++) {
+                      float ang = i * Env.TAU / 9f + Env.rnd(seed + i) * 0.7f;
+                      float px = cx, py = cy;
+                      int N = 8;
+                      for (int j = 1; j <= N; j++) {
+                          float f = j / (float) N;
+                          float a2 = ang + (Env.rnd(seed * 31 + i * 7 + j) - 0.5f) * 0.55f;
+                          float x = cx + R * f * en * Env.cos(a2), y = cy + R * f * en * Env.sin(a2);
+                          e.line(px, py, x, y, 0.014f * u, col, 0.18f * en, true);
+                          e.line(px, py, x, y, 0.004f * u, 0xFFFFFFFF, 0.85f * en * (1f - f * 0.3f), true);
+                          px = x; py = y;
+                      }
+                      e.glow(px, py, 0.03f * u, col, 0.8f * en);
+                  }
+                  e.glow(cx, cy, 0.09f * u, 0xFFFFFFFF, 0.9f * en);
+                  e.ring(cx, cy, R, 0.008f * u, col, 0.7f * en);
+                  e.arc(cx, cy, R * 0.9f, 205f, 55f, 0.012f * u, 0xFFFFFFFF, 0.5f * en, true);
+                  e.percent(cx, cy + 0.36f * u, 0.14f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.53f * u, 0.028f * u, col, en * 0.9f);
+              }
+
+              // 18 -- Radar Sweep: rotating beam, blips that fade after the beam passes
+              static void s18(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.08f * u, en = e.enter;
+                  int col = e.col(0xFF39FF88);
+                  float R = 0.3f * u;
+                  e.disc(cx, cy, R, 0xFF021208, 0.55f * en);
+                  for (int i = 1; i <= 4; i++) e.ring(cx, cy, R * i / 4f, 0.004f * u, col, 0.25f * en);
+                  e.line(cx - R, cy, cx + R, cy, 0.003f * u, col, 0.25f * en, false);
+                  e.line(cx, cy - R, cx, cy + R, 0.003f * u, col, 0.25f * en, false);
+                  float ang = (t * 120f) % 360f;
+                  for (int i = 0; i < 26; i++) {
+                      float k = i / 26f;
+                      e.fillArc(cx, cy, R, ang - i * 3f - 3f, 3.6f, col, (1f - k) * (1f - k) * 0.5f * en);
+                  }
+                  e.line(cx, cy, cx + R * Env.cos(ang * Env.PI / 180f), cy + R * Env.sin(ang * Env.PI / 180f), 0.006f * u, col, en, true);
+                  for (int i = 0; i < 7; i++) {
+                      float ba = Env.rnd(i) * 360f, br = (0.2f + 0.75f * Env.rnd(i + 20)) * R;
+                      float diff = (ang - ba + 720f) % 360f;
+                      float a = (1f - diff / 360f);
+                      a = a * a;
+                      float x = cx + br * Env.cos(ba * Env.PI / 180f), y = cy + br * Env.sin(ba * Env.PI / 180f);
+                      e.glow(x, y, 0.03f * u, col, a * en);
+                      e.disc(x, y, 0.006f * u, 0xFFFFFFFF, a * en);
+                  }
+                  e.ring(cx, cy, R, 0.01f * u, col, en);
+                  e.percent(cx, cy + 0.44f * u, 0.13f * u, col, en);
+                  e.label(e.tier, cx, cy + 0.6f * u, 0.026f * u, 0xFFFFFFFF, en * 0.8f);
+              }
+
+              // 19 -- Digital Rain: falling digits, dark panel behind the level
+              static void s19(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int col = e.col(0xFF39FF88);
+                  e.bg(0xFF000A04, 0.6f * en);
+                  int cols = 16;
+                  float rh = 0.05f * u;
+                  for (int i = 0; i < cols; i++) {
+                      float x = e.w * (i + 0.5f) / cols - rh * 0.25f;
+                      float sp = 0.5f + Env.rnd(i);
+                      float head = Env.fract(t * sp * 0.25f + Env.rnd(i + 50)) * (e.h + rh * 12f) - rh * 2f;
+                      for (int k = 0; k < 10; k++) {
+                          float y = head - k * rh;
+                          if (y < -rh || y > e.h) continue;
+                          char ch = (char) ('0' + (int) (Env.rnd(i * 100 + k + (int) (t * 3f)) * 10f));
+                          float a = (1f - k / 10f);
+                          e.chr(ch, x, y, rh * 0.8f, k == 0 ? 0xFFFFFFFF : col, a * a * 0.8f * en);
+                      }
+                  }
+                  e.rrect(cx - 0.34f * u, cy - 0.17f * u, cx + 0.34f * u, cy + 0.2f * u, 0.04f * u, 0xFF000000, 0.7f * en);
+                  e.rrectStroke(cx - 0.34f * u, cy - 0.17f * u, cx + 0.34f * u, cy + 0.2f * u, 0.04f * u, 0.004f * u, col, 0.7f * en);
+                  e.percent(cx, cy - 0.12f * u, 0.2f * u, col, en);
+                  e.label(e.tier, cx, cy + 0.13f * u, 0.026f * u, 0xFFFFFFFF, en * 0.85f);
+              }
+
+              // 20 -- Hex Pulse: honeycomb lit by an outgoing wave
+              static void s20(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int col = e.col(0xFF00E5FF);
+                  float sz = 0.048f * u;
+                  float ph = Env.fract(t * 0.45f) * 7f;
+                  e.bg(0xFF000000, 0.4f * en);
+                  for (int q = -5; q <= 5; q++) {
+                      for (int r = -5; r <= 5; r++) {
+                          int s = q + r;
+                          if (s < -5 || s > 5) continue;
+                          int d = Math.max(Math.max(Math.abs(q), Math.abs(r)), Math.abs(s));
+                          float x = cx + sz * 1.732f * (q + r * 0.5f), y = cy + sz * 1.5f * r;
+                          float v = 1f - Env.clamp(Math.abs(ph - d) / 1.5f, 0f, 1f);
+                          float vis = Env.clamp(en * 7f - d, 0f, 1f);
+                          e.path.reset();
+                          for (int i = 0; i < 6; i++) {
+                              float a = (30f + 60f * i) * Env.PI / 180f;
+                              float px = x + sz * 0.92f * Env.cos(a), py = y + sz * 0.92f * Env.sin(a);
+                              if (i == 0) e.path.moveTo(px, py); else e.path.lineTo(px, py);
+                          }
+                          e.path.close();
+                          e.fillPath(e.path, col, 0.28f * v * vis);
+                          e.strokePath(e.path, 0.004f * u, col, (0.18f + 0.8f * v) * vis);
+                      }
+                  }
+                  e.disc(cx, cy, 0.17f * u, 0xFF000000, 0.65f * en);
+                  e.percent(cx, cy - 0.065f * u, 0.13f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.24f * u, 0.026f * u, col, en * 0.9f);
+              }
+
+              // 21 -- Galaxy Vortex: spiral arms of stars, differential rotation
+              static void s21(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  e.bg(0xFF010208, 0.55f * en);
+                  e.glow(cx, cy, 0.35f * u, e.col(0xFFFFD9A0), 0.55f * en);
+                  for (int i = 0; i < 240; i++) {
+                      int arm = i % 3;
+                      float fr = Env.rnd(i * 3);
+                      float rr = (0.02f + fr) * 0.5f * u * en;
+                      float ang = arm * 2.0944f + fr * 5.2f + t * 0.4f / (0.3f + fr * 1.2f);
+                      float sc = (Env.rnd(i * 5 + 1) - 0.5f) * 0.4f * (0.3f + fr);
+                      float x = cx + rr * Env.cos(ang + sc), y = cy + rr * Env.sin(ang + sc) * 0.82f;
+                      float tw = 0.55f + 0.45f * Env.sin(t * (1f + 3f * Env.rnd(i * 7)) + i);
+                      int c1 = e.useAccent ? e.accent : Env.mix(0xFFFFE2A8, 0xFF7FA8FF, fr);
+                      e.disc(x, y, u * (0.0018f + 0.0035f * Env.rnd(i * 11)), c1, tw * en);
+                  }
+                  e.percent(cx, cy - 0.06f * u, 0.12f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.08f * u, 0.024f * u, 0xFFFFFFFF, en * 0.85f);
+              }
+
+              // 22 -- Segment Ring: 48 ticks, shimmer through the lit ones
+              static void s22(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.02f * u, en = e.enter;
+                  int col = e.col(0xFF7CFF6B);
+                  int N = 48;
+                  int lit = Math.round(e.level * N / 100f);
+                  float r1 = 0.26f * u, r2 = 0.315f * u;
+                  for (int i = 0; i < N; i++) {
+                      float a = i * Env.TAU / N - 1.5708f;
+                      float vis = Env.clamp(en * N * 1.2f - i, 0f, 1f);
+                      boolean on = i < lit;
+                      float sh = 0.5f + 0.5f * Env.sin(t * 4f - i * 0.4f);
+                      float al = on ? (0.65f + 0.35f * sh) : 0.15f;
+                      float ex = (i == lit - 1) ? 0.012f * u * (0.5f + 0.5f * Env.sin(t * 8f)) : 0f;
+                      e.line(cx + (r1 - ex) * Env.cos(a), cy + (r1 - ex) * Env.sin(a), cx + (r2 + ex) * Env.cos(a), cy + (r2 + ex) * Env.sin(a),
+                          0.009f * u, col, al * vis, true);
+                  }
+                  e.ring(cx, cy, r1 - 0.03f * u, 0.003f * u, col, 0.35f * en);
+                  e.percent(cx, cy - 0.07f * u, 0.15f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.4f * u, 0.028f * u, col, en * 0.9f);
+              }
+
+              // 23 -- Double Helix: two rotating strands with rungs
+              static void s23(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.12f * u, en = e.enter;
+                  int c1 = e.col(0xFFFF5CA8), c2 = e.useAccent ? e.accent : 0xFF4DE1FF;
+                  int N = 40;
+                  float top = cy - 0.34f * u, hgt = 0.62f * u, A = 0.13f * u;
+                  for (int i = 0; i <= N; i++) {
+                      float f = i / (float) N;
+                      float y = top + hgt * f;
+                      float ph = f * 18f + t * 2.2f;
+                      float x1 = cx + A * Env.sin(ph), x2 = cx + A * Env.sin(ph + Env.PI);
+                      float z1 = Env.cos(ph), z2 = -z1;
+                      float edge = Env.sin(f * Env.PI) * en;
+                      if (i % 2 == 0) e.line(x1, y, x2, y, 0.004f * u, 0xFFFFFFFF, 0.25f * edge, true);
+                      e.disc(x1, y, 0.011f * u * (0.8f + 0.4f * z1), c1, (0.55f + 0.45f * z1) * edge);
+                      e.disc(x2, y, 0.011f * u * (0.8f + 0.4f * z2), c2, (0.55f + 0.45f * z2) * edge);
+                  }
+                  e.percent(cx, cy + 0.4f * u, 0.14f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.57f * u, 0.028f * u, c1, en * 0.9f);
+              }
+
+              // 24 -- Meteor Shower: diagonal meteors over a twinkling sky
+              static void s24(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  e.bg(0xFF02040C, 0.6f * en);
+                  for (int i = 0; i < 50; i++) {
+                      float tw = 0.3f + 0.7f * (0.5f + 0.5f * Env.sin(t * (0.8f + 2f * Env.rnd(i)) + i));
+                      e.disc(e.w * Env.rnd(i + 100), e.h * Env.rnd(i + 200), u * (0.0015f + 0.002f * Env.rnd(i + 300)), 0xFFFFFFFF, tw * 0.7f * en);
+                  }
+                  for (int i = 0; i < 12; i++) {
+                      float ph = Env.fract(t * (0.22f + 0.3f * Env.rnd(i)) + Env.rnd(i + 20));
+                      float x0 = e.w * (0.3f + 0.9f * Env.rnd(i + 5)), y0 = -0.1f * e.h;
+                      float dist = ph * 1.5f * e.h;
+                      float hx = x0 - 0.55f * dist, hy = y0 + dist;
+                      float a = Env.sin(ph * Env.PI) * en;
+                      int col = e.col(0xFFBFE3FF);
+                      float len = 0.3f * u;
+                      for (int k = 0; k < 8; k++) {
+                          float f0 = k / 8f, f1 = (k + 1) / 8f;
+                          e.line(hx + 0.55f * len * f0, hy - len * f0, hx + 0.55f * len * f1, hy - len * f1,
+                              0.007f * u * (1f - f0), col, a * (1f - f0) * 0.9f, true);
+                      }
+                      e.glow(hx, hy, 0.025f * u, 0xFFFFFFFF, a);
+                  }
+                  e.percent(cx, cy - 0.08f * u, 0.16f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.12f * u, 0.026f * u, 0xFFBFE3FF, en * 0.9f);
+              }
+
+              // 25 -- Heartbeat: ECG trace sweeping across the screen
+              static float ecg(float x) {
+                  if (x < 0.1f) return 0.12f * Env.sin(x / 0.1f * Env.PI);
+                  if (x < 0.22f) return 0f;
+                  if (x < 0.25f) return -0.2f * (x - 0.22f) / 0.03f;
+                  if (x < 0.29f) return -0.2f + 1.2f * (x - 0.25f) / 0.04f;
+                  if (x < 0.33f) return 1f - 1.5f * (x - 0.29f) / 0.04f;
+                  if (x < 0.36f) return -0.5f + 0.5f * (x - 0.33f) / 0.03f;
+                  if (x >= 0.5f && x < 0.7f) return 0.25f * Env.sin((x - 0.5f) / 0.2f * Env.PI);
+                  return 0f;
+              }
+
+              static void s25(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int col = e.col(0xFF3DFF8A);
+                  e.bg(0xFF000000, 0.55f * en);
+                  float amp = 0.14f * u, x0 = e.w * 0.05f, wd = e.w * 0.9f;
+                  float head = Env.fract(t * 0.35f);
+                  int N = 160;
+                  float px = 0f, py = 0f;
+                  for (int i = 0; i <= N; i++) {
+                      float f = i / (float) N;
+                      if (f > head) break;
+                      float x = x0 + wd * f;
+                      float y = cy - amp * ecg(Env.fract(f * 3f));
+                      float fade = Env.clamp(1f - (head - f) / 0.6f, 0f, 1f);
+                      if (i > 0) {
+                          e.line(px, py, x, y, 0.016f * u, col, 0.15f * fade * en, true);
+                          e.line(px, py, x, y, 0.005f * u, col, fade * en, true);
+                      }
+                      px = x; py = y;
+                  }
+                  e.glow(px, py, 0.05f * u, col, en);
+                  e.disc(px, py, 0.007f * u, 0xFFFFFFFF, en);
+                  e.percent(cx, cy - 0.42f * u, 0.16f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.28f * u, 0.035f * u, col, en * 0.9f);
+              }
+
+              // 26 -- Equalizer: 24 bouncing bars
+              static void s26(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int N = 24;
+                  float bw = 0.8f * u / N, x0 = cx - 0.4f * u, base = cy + 0.3f * u, hmax = 0.5f * u;
+                  for (int i = 0; i < N; i++) {
+                      float v = (0.5f + 0.5f * Env.sin(t * 3f + i * 0.7f)) * (0.6f + 0.4f * Env.sin(t * 1.7f + i * 1.3f));
+                      float hh = hmax * (0.12f + 0.88f * v) * en;
+                      int col = e.useAccent ? e.accent : e.rainbow[(i * 4 + (int) (t * 10f)) % 120];
+                      float x = x0 + i * bw;
+                      e.rrect(x + bw * 0.15f, base - hh, x + bw * 0.85f, base, bw * 0.4f, col, 0.9f * en);
+                      e.rrect(x + bw * 0.15f, base + 0.006f * u, x + bw * 0.85f, base + 0.006f * u + hh * 0.25f, bw * 0.4f, col, 0.15f * en);
+                  }
+                  e.percent(cx, cy - 0.38f * u, 0.22f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.42f * u, 0.028f * u, 0xFFFFFFFF, en * 0.8f);
+              }
+
+              // 27 -- Sonar: dashed rings expanding, counter-rotating
+              static void s27(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int col = e.col(0xFFFFB300);
+                  e.bg(0xFF000000, 0.45f * en);
+                  for (int k = 0; k < 5; k++) {
+                      float ph = Env.fract(t * 0.3f + k * 0.2f);
+                      float r = (0.08f + 0.5f * ph) * u;
+                      float a = (1f - ph) * en;
+                      float rot = t * 30f * (k % 2 == 0 ? 1f : -1f);
+                      for (int d = 0; d < 36; d++) {
+                          e.arc(cx, cy, r, rot + d * 10f, 6f, 0.006f * u, col, a * 0.85f, false);
+                      }
+                  }
+                  e.line(cx - 0.05f * u, cy, cx + 0.05f * u, cy, 0.003f * u, col, 0.6f * en, false);
+                  e.line(cx, cy - 0.05f * u, cx, cy + 0.05f * u, 0.003f * u, col, 0.6f * en, false);
+                  e.percent(cx, cy - 0.08f * u, 0.16f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.12f * u, 0.026f * u, col, en * 0.9f);
+              }
+
+              // 28 -- Electric Arc: lightning crawling around a ring
+              static void s28(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int col = e.col(0xFF5CC8FF);
+                  float R = 0.27f * u;
+                  int seed = (int) (t * 16f);
+                  e.glow(cx, cy, 0.5f * u, col, 0.2f * en);
+                  e.ring(cx, cy, R, 0.004f * u, col, 0.35f * en);
+                  for (int rr = 0; rr < 2; rr++) {
+                      int N = 72;
+                      float px = 0f, py = 0f;
+                      for (int i = 0; i <= N; i++) {
+                          float a = i * Env.TAU / N;
+                          float j = (Env.rnd(seed * 97 + i + rr * 500) - 0.5f) * 0.06f * u * (Env.rnd(seed * 13 + i / 6 + rr * 77) > 0.5f ? 1f : 0.3f);
+                          float r = R + j + rr * 0.012f * u;
+                          float x = cx + r * Env.cos(a), y = cy + r * Env.sin(a);
+                          if (i > 0) {
+                              e.line(px, py, x, y, 0.014f * u, col, 0.16f * en, true);
+                              e.line(px, py, x, y, 0.0035f * u, 0xFFFFFFFF, 0.85f * en, true);
+                          }
+                          px = x; py = y;
+                      }
+                  }
+                  e.percent(cx, cy - 0.075f * u, 0.15f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.11f * u, 0.026f * u, col, en * 0.9f);
+              }
+
+              // 29 -- Fireflies: wandering glowing insects
+              static void s29(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  e.bg(0xFF010804, 0.5f * en);
+                  for (int i = 0; i < 36; i++) {
+                      float fx = 0.2f + 0.3f * Env.rnd(i), fy = 0.15f + 0.25f * Env.rnd(i + 40);
+                      float x = cx + 0.45f * u * Env.sin(t * fx + i * 3f) + 0.15f * u * Env.sin(t * fx * 2.3f + i);
+                      float y = cy + 0.55f * u * Env.sin(t * fy + i * 5f) + 0.1f * u * Env.cos(t * fy * 3.1f + i);
+                      float b = 0.5f + 0.5f * Env.sin(t * (1f + 2f * Env.rnd(i + 80)) + i);
+                      int col = e.useAccent ? e.accent : Env.mix(0xFFE8FF5C, 0xFF7CFF6B, Env.rnd(i + 120));
+                      e.glow(x, y, 0.045f * u * (0.5f + b), col, 0.65f * b * en);
+                      e.disc(x, y, 0.004f * u, 0xFFFFFFFF, b * en);
+                  }
+                  e.percent(cx, cy - 0.07f * u, 0.14f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.1f * u, 0.026f * u, 0xFFE8FF9C, en * 0.9f);
+              }
+
+              // 30 -- Spectrum Ring: rainbow arc segments
+              static void s30(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy - 0.02f * u, en = e.enter;
+                  float R = 0.27f * u;
+                  int N = 90;
+                  int lit = Math.round(e.level * N / 100f);
+                  for (int i = 0; i < N; i++) {
+                      int col = e.useAccent ? e.accent : e.rainbow[(i * 120 / N + (int) (t * 30f)) % 120];
+                      float vis = Env.clamp(en * N * 1.2f - i, 0f, 1f);
+                      boolean on = i < lit;
+                      e.arc(cx, cy, R, i * 4f - 90f, 4.4f, 0.034f * u, col, (on ? 0.95f : 0.14f) * vis, false);
+                  }
+                  e.glow(cx, cy, 0.4f * u, e.useAccent ? e.accent : e.rainbow[((int) (t * 30f)) % 120], 0.12f * en);
+                  e.percent(cx, cy - 0.075f * u, 0.15f * u, 0xFFFFFFFF, en);
+                  e.label(e.tier, cx, cy + 0.4f * u, 0.028f * u, 0xFFFFFFFF, en * 0.85f);
+              }
+
+              // 31 -- Glitch: RGB-split digits with sliced displacement bursts
+              static void s31(Env e) {
+                  float t = e.t, u = e.u, cx = e.cx, cy = e.cy, en = e.enter;
+                  int col = e.col(0xFFFFFFFF);
+                  e.bg(0xFF000000, 0.55f * en);
+                  int seed = (int) (t * 20f);
+                  float g = (Env.sin(t * 7f) > 0.85f ? 1f : 0f) + (Env.rnd(seed) > 0.93f ? 1f : 0f);
+                  float dx = u * 0.008f * (1f + g * 4f);
+                  float hh = 0.24f * u, ty = cy - 0.14f * u;
+                  for (int b = 0; b < 6; b++) {
+                      float y0 = ty - 0.02f * u + b * (hh + 0.04f * u) / 6f, y1 = y0 + (hh + 0.04f * u) / 6f + 1f;
+                      float ox = (Env.rnd(seed * 5 + b) - 0.5f) * 0.06f * u * g;
+                      e.c.save();
+                      e.c.clipRect(0f, y0, e.w, y1);
+                      e.blend(true);
+                      e.percent(cx + ox - dx, ty, hh, 0xFFFF2A55, 0.9f * en);
+                      e.percent(cx + ox + dx, ty, hh, 0xFF22E6FF, 0.9f * en);
+                      e.blend(false);
+                      e.percent(cx + ox, ty, hh, col, en);
+                      e.c.restore();
+                  }
+                  for (float y = cy - 0.2f * u; y < cy + 0.25f * u; y += 6f) {
+                      e.line(cx - 0.4f * u, y, cx + 0.4f * u, y, 1f, 0xFFFFFFFF, 0.05f * en, false);
+                  }
+                  e.label(e.tier, cx, cy + 0.22f * u, 0.03f * u, 0xFF22E6FF, en * (0.6f + 0.4f * Env.rnd(seed + 9)));
+              }
+
+              //
